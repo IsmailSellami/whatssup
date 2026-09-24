@@ -19,6 +19,11 @@
     "express": "^5.1.0",
     "pg": "^8.16.0"
   },
+  "overrides": {
+    "@whiskeysockets/baileys": {
+      "libsignal": "npm:@whiskeysockets/libsignal-node@^2.0.1"
+    }
+  },
   "allowScripts": {
     "@whiskeysockets/baileys@6.7.24": true,
     "protobufjs@7.6.6": true

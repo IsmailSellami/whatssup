@@ -21,7 +21,7 @@
   },
   "overrides": {
     "@whiskeysockets/baileys": {
-      "libsignal": "npm:@whiskeysockets/libsignal-node@^2.0.1"
+      "libsignal": "npm:libsignal@6.0.0"
     }
   },
   "allowScripts": {

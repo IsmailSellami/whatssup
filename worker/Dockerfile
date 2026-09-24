@@ -4,7 +4,7 @@ WORKDIR /app
 
 COPY package.json ./
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends git \
+  && apt-get install -y --no-install-recommends git openssh-client \
   && rm -rf /var/lib/apt/lists/* \
   && npm install --omit=dev \
   && npm cache clean --force

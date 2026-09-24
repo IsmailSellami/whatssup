@@ -3,9 +3,11 @@ FROM node:22-slim
 WORKDIR /app
 
 COPY package.json ./
-RUN npm install --omit=dev \
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm install --omit=dev \
   && npm cache clean --force
-
 COPY src ./src
 
 # Session must live on a PERSISTENT volume mounted at /app/data.

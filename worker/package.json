@@ -1,0 +1,26 @@
+{
+  "name": "whatssup-worker",
+  "version": "1.0.0",
+  "description": "Sellamo WhatsApp Worker - Baileys + notification queue (online, long-running)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "check": "node --check src/index.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.55.0",
+    "@whiskeysockets/baileys": "^6.7.24",
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0",
+    "pg": "^8.16.0"
+  },
+  "allowScripts": {
+    "@whiskeysockets/baileys@6.7.24": true,
+    "protobufjs@7.6.6": true
+  }
+}

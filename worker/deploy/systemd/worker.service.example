@@ -1,0 +1,36 @@
+a# systemd unit example for running the WhatsApp Worker on a plain VPS.
+#
+# 1. Put the worker at /opt/whatssup/worker
+#    git clone <repo> /opt/whatssup && cd worker && npm install --omit=dev
+# 2. Copy .env.example -> .env and fill real values.
+#    Make sure WHATSAPP_SESSION_PATH points at a persistent path, e.g. /opt/whatssup/worker/data/session
+# 3. Install this unit and start it:
+#    cp worker.service.example /etc/systemd/system/whatssup-worker.service
+#    systemctl daemon-reload
+#    systemctl enable --now whatssup-worker
+# 4. Reverse proxy (nginx/caddy) HTTPS -> 127.0.0.1:8747 so the Mini Web App
+#    can reach it securely.
+
+[Unit]
+Description=Sellamo WhatsApp Worker (Baileys + notification queue)
+Documentation=https://your-repo/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/whatssup/worker
+EnvironmentFile=/opt/whatssup/worker/.env
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+NoNewPrivileges=true
+
+# Optional hardening
+ProtectSystem=full
+ReadWritePaths=/opt/whatssup/worker/data
+
+[Install]
+WantedBy=multi-user.target

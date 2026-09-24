@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sellamo WhatsApp — Gestion</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <h1>Sellamo WhatsApp</h1>
+      <p class="subtitle">Gestion de la connexion du Worker en ligne</p>
+    </header>
+
+    <section class="card" aria-label="État de la connexion">
+      <div class="row">
+        <span id="statusBadge" class="badge badge-gray" aria-live="polite">—</span>
+        <span id="statusText" class="status-text">Chargement…</span>
+      </div>
+
+      <div id="phoneRow" class="row hidden">
+        <span class="label">Numéro connecté</span>
+        <span id="phone" class="value">—</span>
+      </div>
+
+      <div id="qrBlock" class="qr-block hidden">
+        <div id="qrMessages"></div>
+        <div id="qrContainer" class="qr-container"></div>
+      </div>
+
+      <div id="errorRow" class="row hidden">
+        <span class="label">Erreur</span>
+        <span id="errorText" class="value value-error">—</span>
+      </div>
+
+      <div class="row">
+        <span class="label">Disponibilité du Worker</span>
+        <span id="uptime" class="value">—</span>
+      </div>
+
+      <div class="actions">
+        <button id="btnReconnect" class="btn btn-primary hidden" type="button">Reconnecter</button>
+        <button id="btnDisconnect" class="btn btn-danger hidden" type="button">Déconnecter</button>
+      </div>
+    </section>
+
+    <section class="card events-card" aria-label="Historique des événements">
+      <h2 class="events-title">Historique (source : WhatsApp / Contrôle / File / Realtime)</h2>
+      <ul id="events" class="events"></ul>
+    </section>
+
+    <p id="pageError" class="page-error hidden"></p>
+
+    <footer class="footer">
+      Le Worker tourne indépendamment de cette page. La connexion WhatsApp n'est jamais gérée depuis le navigateur.
+    </footer>
+  </main>
+
+  <script src="qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

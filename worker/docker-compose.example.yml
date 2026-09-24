@@ -1,0 +1,28 @@
+# Example compose stack for the WhatsApp Worker on a VPS.
+# Usage:
+#   cp .env.example .env   # fill real values
+#   docker compose up -d --build
+#
+# The named volume "whatssup-data" keeps the Baileys session so the Worker
+# survives container restarts without requiring a new QR scan.
+
+services:
+  whatssup-worker:
+    build: .
+    image: whatssup-worker:local
+    container_name: whatssup-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - WHATSAPP_SESSION_PATH=/app/data/session
+    volumes:
+      - whatssup-data:/app/data
+    ports:
+      - "8747:8747"
+    # Optional: restrict to loopback if only the reverse proxy / Vercel uses it.
+    # ports:
+    #   - "127.0.0.1:8747:8747"
+
+volumes:
+  whatssup-data:

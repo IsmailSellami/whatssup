@@ -1,0 +1,3 @@
+# Local only — never commit.
+.env
+node_modules/

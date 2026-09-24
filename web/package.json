@@ -1,0 +1,14 @@
+{
+  "name": "whatssup-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mini Web App — WhatsApp Worker management UI (static + Vercel proxies)",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node local-server.js",
+    "deploy": "echo \"Run: vercel --prod from this folder\" && exit 0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

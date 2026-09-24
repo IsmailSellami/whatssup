@@ -1,0 +1,27 @@
+# dependencies / build output
+node_modules/
+npm-debug.log*
+package-lock.json
+
+# secrets — never commit
+.env
+.env.local
+*.pem
+
+# whatsapp session / persistent data
+data/
+wa-session/
+worker/data/
+worker/wa-session/
+
+# cloud / deploy artifacts
+.vercel/
+dist/
+build/
+release/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

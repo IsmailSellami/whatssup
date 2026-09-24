@@ -1,0 +1,15 @@
+# Caddyfile — free HTTPS for the WhatsApp Worker control API.
+#
+# Install Caddy (free): https://caddyserver.com/download  (debian/ubuntu:
+#   sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+#   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+#   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+#   sudo apt update && sudo apt install caddy
+#
+# Replace worker.example.duckdns.org with YOUR DuckDNS subdomain.
+# Let's Encrypt certificate management is automatic (requires ports 80 + 443 open).
+# The Worker listens on 127.0.0.1:8747 (HOST=127.0.0.1), never exposed publicly.
+
+worker.example.duckdns.org {
+    reverse_proxy 127.0.0.1:8747
+}

@@ -35,7 +35,29 @@ vercel --prod
 ```
 
 Set `WORKER_URL` and `WORKER_API_SECRET` in Vercel → Project Settings →
-Environment Variables (never expose the secret to the browser).
+Environment Variables (never expose the secret to the browser). The inactivity
+cron additionally needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`INACTIVITY_DAYS` and optionally `CRON_SECRET` — see `.env.example`.
+
+## Inactivity cron (Vercel Cron)
+
+`api/cron-inactivity.js` runs **daily at 04:00 UTC** (`vercel.json` → `crons`).
+It replaces the Worker-side job that used to run every 6 h, so the 128 MB
+Deplexo container no longer spends a periodic full-table scan on it.
+
+It does one thing: INSERT re-engagement rows into the `notifications` queue for
+customers inactive for 7/10 days, with `message = null`. The Worker picks them
+up (PostgreSQL `LISTEN/NOTIFY`, 60 s sweep as a safety net) and renders the final
+text through its own `fallbackMessage()`, so there is exactly one copy of every
+template. `onConflict: 'qr_code_id,category,ref_id'` + `ignoreDuplicates: true`
+makes repeated runs no-ops. Nothing from `worker/src` is imported here — that
+would pull Baileys into the Vercel bundle.
+
+Useful flags:
+
+- `DRY_RUN=1` → reports `scanned` / `eligible` / `candidates` and writes nothing.
+- `CRON_SECRET=<value>` → only answers requests with `Authorization: Bearer <value>`
+  (Vercel sends it automatically for scheduled runs).
 
 ## Structure
 
@@ -50,11 +72,13 @@ web/
 │  ├─ status.js        GET  -> Worker /api/status
 │  ├─ qr.js            GET  -> Worker /api/qr
 │  ├─ reconnect.js     POST -> Worker /api/reconnect
-│  └─ disconnect.js    POST -> Worker /api/disconnect
-├─ vercel.json
+│  ├─ disconnect.js    POST -> Worker /api/disconnect
+│  └─ cron-inactivity.js  daily Vercel Cron -> Supabase queue insert
+├─ vercel.json         rewrites + the inactivity cron schedule
 └─ .env.example
 ```
 
-The `api/*.js` functions hold `WORKER_API_SECRET` server-side and forward the
-request to the Worker with a Bearer header. `local-server.js` mimics that exact
-behaviour locally.
+The four proxy functions hold `WORKER_API_SECRET` server-side and forward the
+request to the Worker with a Bearer header — unchanged. `local-server.js`
+mimics that exact behaviour locally. `cron-inactivity.js` is independent of the
+Worker: it talks to Supabase, not to the socket host.

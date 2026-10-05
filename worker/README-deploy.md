@@ -8,14 +8,33 @@ as a Vercel Serverless Function (Baileys keeps a permanent WebSocket + session).
 
 | Runtime | Persistent Node process | Persistent session volume | Auto-restart |
 |---|---|---|---|
-| VPS + Docker (recommended) | yes | named volume `/app/data` | `restart: unless-stopped` |
+| Deplexo Free (128 MB, no card) | yes | not needed with `SESSION_STORAGE=postgres` | no — manual Restart in the dashboard |
+| VPS + Docker (recommended) | yes | named volume `/data` | `restart: unless-stopped` |
 | VPS + systemd | yes | directory on disk (`WHATSAPP_SESSION_PATH`) | `Restart=always` |
-| Railway | yes | volume service mounted at `/app/data` | automatic |
-| Render (Web Service, paid) | yes | persistent disk mounted at `/app/data` | automatic |
+| Railway | yes | volume service mounted at `/data` | automatic |
+| Render (Web Service, paid) | yes | persistent disk mounted at `/data` | automatic |
 | Fly.io | yes | Fly Volume | automatic |
 
 Free/serverless tiers that sleep are **not** compatible: a sleeping worker would
 disconnect WhatsApp.
+
+> **Deplexo Free** (and any host with a *read-only* or ephemeral filesystem):
+> set `SESSION_STORAGE=postgres`. The Baileys session is then stored in the
+> existing Supabase/Postgres `whatssup_session` table (via `DATABASE_URL`)
+> instead of the local `data/session` folder, so it survives restarts and
+> redeploys without a QR re-scan. The table is created automatically on first
+> run, or apply `../supabase/migration_session_auth.sql` manually. Migrate an
+> existing session once with `node scripts/migrate-session-to-postgres.mjs`.
+> Keep `HOST=0.0.0.0` and bind to the platform `$PORT` (both are the defaults in
+> the Dockerfile). `/api/health` is public for uptime monitors. Free tier is
+> capped at 128 MB RAM — see `DEPLOY.md` Path A.
+
+> **128 MB hosts in general:** the Worker ships with the heap caps that fit it
+> (`--max-old-space-size=80 --max-semi-space-size=2`), runs three runtime
+> dependencies only (Baileys, `pg`, `dotenv`), serves its five control routes
+> with `node:http` and holds `DB_POOL_MAX=2` + one LISTEN session. Measured peak
+> with a live socket: 74 MB unlinked. A linked session adds ~15–40 MB. If you
+> host somewhere bigger, raise `DB_POOL_MAX` and `NODE_OPTIONS`.
 
 > **Render Free** (and any host with an *ephemeral* filesystem): set
 > `SESSION_STORAGE=postgres`. The Baileys session is then stored in the existing
@@ -31,21 +50,28 @@ disconnect WhatsApp.
 Copy `.env.example` → `.env` and set:
 
 ```
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=       # service-role key (bypasses RLS)
 DATABASE_URL=                    # same as the app (sslmode handled automatically)
+SESSION_STORAGE=                 # postgres on Deplexo / Render free, file elsewhere
 WHATSAPP_SESSION_PATH=./data/session
 WORKER_API_SECRET=               # long random secret (min 32 chars)
-PORT=8747
+PORT=8747                        # container hosts inject their own PORT
+HOST=0.0.0.0                     # 127.0.0.1 only when a reverse proxy fronts it
+DB_POOL_MAX=2                    # 2 on 128 MB hosts (the listener adds 1 session), 5 elsewhere
 WA_BATCH_SIZE=5
 MAX_RETRY_COUNT=3
-INACTIVITY_DAYS=7
-INACTIVITY_CHECK_MS=21600000
-QUEUE_SWEEP_MS=60000
+QUEUE_SWEEP_MS=60000             # safety net behind the NOTIFY listener
+NODE_OPTIONS=                    # set by the Dockerfile on 128 MB hosts
 ```
 
-The realtime bridge requires the Supabase migration
-`../supabase/migration_realtime.sql` to be applied once.
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are **no longer used by the
+Worker**: it talks to Postgres only. `INACTIVITY_DAYS` moved to Vercel with the
+inactivity cron (`../web/api/cron-inactivity.js`).
+
+Instant notification delivery uses PostgreSQL `LISTEN/NOTIFY`, so apply
+`../supabase/migration_notify_trigger.sql` once (Supabase → SQL Editor). Without
+it the Worker still delivers everything through `QUEUE_SWEEP_MS`, just up to a
+minute later. Logs show `[listener] listening on whatssup_notifications`.
+`../supabase/migration_realtime.sql` is no longer required by the Worker.
 
 ## 2. Migrating the existing WhatsApp session (no QR re-scan)
 

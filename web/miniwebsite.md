@@ -19,7 +19,8 @@ Baileys → WhatsApp
 ## 3. Technology (plain static, no framework)
 - `index.html` + `style.css` + `app.js` — vanilla HTML/CSS/JS, single page.
 - QR rendering: vendored `qrcode-generator` (single ~10 KB JS file, no CDN dependency).
-- Vercel static hosting + 4 serverless functions (`vercel.json` maps `/api/*`).
+- Vercel static hosting + 5 serverless functions (`vercel.json` maps `/api/*`):
+  4 thin proxies to the Worker, plus the inactivity cron (§5.1).
 
 ## 4. UI (single page, sections)
 ### Connection panel
@@ -61,6 +62,19 @@ All call the Worker with `Authorization: Bearer <WORKER_API_SECRET>` (read from 
 | `api/disconnect.js` | POST | `POST {WORKER_URL}/api/disconnect` |
 Env: `WORKER_URL`, `WORKER_API_SECRET` (Vercel Project Settings → Environment Variables).
 
+### 5.1 Inactivity cron (not a Worker proxy)
+| Function | Trigger | Target |
+|---|---|---|
+| `api/cron-inactivity.js` | `GET`, daily `0 4 * * *` (`vercel.json` → `crons`) | Supabase REST: read `notification_last_activity` + opted-in `qr_code`, upsert `notifications` |
+
+It inserts re-engagement rows with `message = null`; the Worker renders the text
+with its own `fallbackMessage()` at send time, so templates live in exactly one
+place. `onConflict: 'qr_code_id,category,ref_id'` + `ignoreDuplicates: true` makes
+it idempotent. Nothing is imported from `worker/src` (Baileys must never enter the
+Vercel bundle). Env: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`INACTIVITY_DAYS`, optional `CRON_SECRET`, and `DRY_RUN=1` for a no-write run.
+This job lives here so the 128 MB Worker container does not run periodic scans.
+
 ## 6. Worker API contract expected
 | Endpoint | Returns |
 |---|---|
@@ -95,9 +109,10 @@ web/
 │  ├─ status.js
 │  ├─ qr.js
 │  ├─ reconnect.js
-│  └─ disconnect.js
+│  ├─ disconnect.js
+│  └─ cron-inactivity.js
 ├─ vercel.json
-└─ .env.example        # WORKER_URL, WORKER_API_SECRET
+└─ .env.example        # WORKER_URL, WORKER_API_SECRET (+ Supabase keys for the cron)
 ```
 
 ## 8. Deployment (documented, executed later)

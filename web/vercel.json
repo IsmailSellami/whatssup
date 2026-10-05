@@ -1,14 +1,8 @@
 {
-  "version": 2,
-  "builds": [
-    { "src": "index.html", "use": "@vercel/static" },
-    { "src": "api/*.js", "use": "@vercel/node" }
+  "rewrites": [
+    { "source": "/", "destination": "/index.html" }
   ],
-  "routes": [
-    { "src": "/", "dest": "/index.html" },
-    { "src": "/api/status", "dest": "/api/status.js" },
-    { "src": "/api/qr", "dest": "/api/qr.js" },
-    { "src": "/api/reconnect", "dest": "/api/reconnect.js" },
-    { "src": "/api/disconnect", "dest": "/api/disconnect.js" }
+  "crons": [
+    { "path": "/api/cron-inactivity", "schedule": "0 4 * * *" }
   ]
 }

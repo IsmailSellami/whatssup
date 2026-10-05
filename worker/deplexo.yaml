@@ -1,0 +1,10 @@
+# Deplexo build configuration (https://docs.deplexo.com/reference/configuration/).
+# The repository root is this worker/ folder (set "Root directory" = worker in
+# the Deplexo dashboard). The dashboard value wins if it differs.
+#
+# PORT is also set explicitly in the Deplexo environment variables because the
+# runtime defaults to 3000 when PORT is absent — the Worker reads PORT/HOST
+# itself (src/config.js) and must listen on 0.0.0.0.
+framework: dockerfile
+dockerfile: Dockerfile
+port: 3000

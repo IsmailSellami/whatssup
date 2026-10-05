@@ -15,9 +15,9 @@ services:
     env_file:
       - .env
     environment:
-      - WHATSAPP_SESSION_PATH=/app/data/session
+      - WHATSAPP_SESSION_PATH=/data/session
     volumes:
-      - whatssup-data:/app/data
+      - whatssup-data:/data
     ports:
       - "8747:8747"
     # Optional: restrict to loopback if only the reverse proxy / Vercel uses it.

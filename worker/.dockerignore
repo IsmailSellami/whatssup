@@ -1,0 +1,14 @@
+node_modules
+data
+wa-session
+.git
+.env
+.env.*
+!.env.example
+*.log
+Dockerfile
+docker-compose*.yml
+ecosystem.config.cjs
+DEPLOY.md
+README-deploy.md
+scripts

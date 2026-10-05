@@ -1,19 +1,26 @@
-# Deploying the WhatsApp Worker — 100% Free (Oracle Cloud + DuckDNS + Let's Encrypt + PM2)
+# Deploying the WhatsApp Worker — 100% Free
 
-This is the recommended free production path used by Sellamo:
+Two supported free paths:
 
-| Component | Provider | Cost |
+| Path | Provider | Card needed | Cost | Sleeps | Notes |
+|---|---|---|---|---|---|
+| **A (recommended)** | **Deplexo Free** | **no** | $0 | no | managed container, `https://<app>.deplexo.com`, 128 MB RAM cap |
+| B | Oracle Cloud **Free Tier** VM | yes (temporary ~$1 hold, refunded) | $0 | no | full VM + PM2 + DuckDNS + Caddy, more moving parts |
+
+With **Path A** the Worker lives in its own container, keeps its Baileys session
+in Postgres (`SESSION_STORAGE=postgres`), and the Mini Web App reaches it over
+Deplexo's automatic HTTPS subdomain. **Path B** below is the classic
+self-managed VPS and remains the fallback if Deplexo's 128 MB is not enough.
+
+| Component (both paths) | Provider | Cost |
 |---|---|---|
-| Worker (Baileys + queue) | Oracle Cloud **Free Tier** VPS (Ubuntu) | $0 |
-| Process manager | **PM2** | $0 |
-| DNS + HTTPS | **DuckDNS** subdomain + **Let's Encrypt** via **Caddy** | $0 |
 | Mini Web App | **Vercel** free (static + serverless proxy) | $0 |
 
-No Docker, no paid domain, no database changes — the Worker talks to the same
-Supabase project it uses locally, and the existing `data/session` is migrated as-is
-(no QR re-scan required).
+No database redesign, no Electron changes — the Worker talks to the same
+Supabase project it uses locally, and the existing `data/session` is migrated
+into Postgres (no QR re-scan required).
 
-> The Worker is a persistent Node service — it MUST run on an always-on VPS.
+> The Worker is a persistent Node service — it MUST run on an always-on runtime.
 > Do NOT run it as a Vercel Serverless Function (Baileys keeps a permanent
 > WebSocket + session).
 
@@ -23,22 +30,209 @@ Supabase project it uses locally, and the existing `data/session` is migrated as
 
 ```
 whatssup/
-├─ worker/                THIS SERVICE — deploy to the VPS
+├─ worker/                THIS SERVICE — deploy to Deplexo (Path A) or a VPS (Path B)
 │  ├─ src/                ES modules app (index.js, whatsapp.js, queue.js, ...)
-│  ├─ data/session/       live Baileys session (creds.json + ...) — MIGRATE AS-IS
-│  ├─ ecosystem.config.cjs  PM2 unit (HOST=127.0.0.1, PORT=8747)
-│  ├─ .env.example        template (copy to .env on the VPS)
-│  └─ deploy/
-│     ├─ duckdns/duckdns-update.sh
-│     └─ caddy/Caddyfile
+│  ├─ data/session/       live Baileys session (creds.json + ...) — MIGRATE ONCE
+│  ├─ Dockerfile          container build (npm ci, no git needed, /data volume)
+│  ├─ deplexo.yaml        Deplexo build settings (Path A)
+│  ├─ scripts/            one-off session → Postgres migration
+│  ├─ ecosystem.config.cjs  PM2 unit (Path B, HOST=127.0.0.1, PORT=8747)
+│  ├─ .env.example        template (copy to .env)
+│  └─ deploy/             duckdns + caddy + systemd helpers (Path B)
 └─ web/                   Mini Web App — deploy to Vercel
 ```
 
 The worker reads its environment from `.env` via `dotenv/config`
-(`src/config.js`). The `HOST`/`PORT` knobs were added so the control API can bind
-to loopback behind Caddy.
+(`src/config.js`). The `HOST`/`PORT`/`DB_POOL_MAX` knobs exist so the same code
+fits a container platform or a loopback-bound VPS.
 
 ---
+
+# Path A — Deplexo (free, no credit card, always-on)
+
+Free tier: **$0, no credit card, no sleep**, 1 project, **128 MB RAM**,
+250 MB disk, 10 Mbit/s, 100 GB/month, automatic `*.deplexo.com` HTTPS domain.
+Root filesystem is read-only; the persistent volume is mounted at `/data`.
+
+> **RAM is the one real constraint.** Measured on this repo (Node 22, live
+> WhatsApp socket): Node alone 28 MB, `import('@whiskeysockets/baileys')` alone
+> 77 MB (WAProto + libsignal — that *is* the budget), the full old stack
+> (Express + Supabase JS + pg) 87 MB peak, the current minimal stack
+> (Baileys + pg + node:http) **74 MB peak**. A linked session with chat
+> metadata adds roughly 15–40 MB, so expect ~90–115 MB against the 128 MB cap.
+> Mitigations are already applied (see step 3); if it still OOMs, the $5
+> Starter plan (512 MB) or Path B fixes it. Nothing else here is optional.
+
+## A1. Connect the repository
+
+Push `whatssup` to GitHub/GitLab/Bitbucket/Codeberg (already a Git repo), then in
+Deplexo: **New app → connect the repo**. This is a monorepo, so set
+
+- **Root directory = `worker`**
+- Build method = **Dockerfile** (picks up `worker/deplexo.yaml`)
+- Port = **3000**
+
+## A2. Environment variables
+
+Deplexo passes these to the container at runtime (`PORT` must be explicit —
+the platform otherwise assumes 3000):
+
+```
+DATABASE_URL=…                   # same as the app (sslmode stripped automatically)
+SESSION_STORAGE=postgres         # read-only container FS: the session must live in Postgres
+WHATSAPP_SESSION_PATH=/data/session
+HOST=0.0.0.0
+PORT=3000
+NODE_OPTIONS=--max-old-space-size=80 --max-semi-space-size=2
+DB_POOL_MAX=2
+WORKER_API_SECRET=<long random secret — keep identical in Vercel>
+WA_BATCH_SIZE=5
+MAX_RETRY_COUNT=3
+QUEUE_SWEEP_MS=60000
+```
+
+The Worker no longer needs `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`
+(it talks to Postgres only) and no longer owns `INACTIVITY_*` (the re-engagement
+campaign is a Vercel Cron now — step A6).
+
+Generate a strong secret locally:
+`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+
+## A3. Apply the NOTIFY trigger once (in Supabase)
+
+Instant delivery now comes from PostgreSQL `LISTEN/NOTIFY` instead of the
+Supabase Realtime WebSocket. Run this **once** in the Supabase SQL editor
+(Supabase → SQL Editor → paste → Run):
+
+```bash
+-- file: supabase/migration_notify_trigger.sql
+```
+
+It creates an `AFTER INSERT` trigger on `notifications` that calls
+`pg_notify('whatssup_notifications', <row id>)`. Until it is applied the Worker
+still delivers everything through its 60 s safety sweep — just up to a minute
+late. Logs confirm the listener with:
+
+```
+[listener] listening on whatssup_notifications
+[listener] whatssup_notifications -> notification id=123
+```
+
+## A4. Why those memory settings
+
+- `--max-old-space-size=80 --max-semi-space-size=2` (set by the Dockerfile) — V8
+  collects before the 128 MB cgroup limit kills the container, and the small
+  semi-space removes the young-generation slack. Measured peak: 87.1 MB → 79.7 MB
+  on the old stack, 74.2 MB on the current one. Lower it to `64` if it still
+  dies.
+- **No Express** — `src/api.js` is plain `node:http` for the five control
+  routes (−5 MB measured).
+- **No Supabase Realtime client** — `src/listener.js` uses one dedicated `pg`
+  connection for `LISTEN/NOTIFY` on the `DATABASE_URL` the Worker already has
+  (−7 MB of dependencies/image; verified working through the Supabase pooler).
+- **No inactivity scan in the Worker** — it is a Vercel Cron (A6).
+- `DB_POOL_MAX=2` — two pool clients plus one dedicated LISTEN client = 3
+  sessions (was 5).
+- `--omit=optional` in the Dockerfile drops `sharp`/`@img` (~20 MB of disk and
+  RSS) which the Worker never touches.
+- `syncFullHistory:false` + `markOnlineOnConnect:false` were already set in
+  `src/whatsapp.js` and are what keeps a linked session small.
+
+## A5. Migrate the live WhatsApp session once (no QR re-scan)
+
+`SESSION_STORAGE=postgres` starts from an empty table, so migrate the existing
+session **before** the first deploy — and with the local Worker stopped (only
+one client may own the session, otherwise WhatsApp answers 440):
+
+```bash
+# 1. stop the local Worker (Ctrl+C, or taskkill /F /PID <pid>)
+cd worker
+node scripts/migrate-session-to-postgres.mjs
+# → "[migrate] done — N key(s) written, N row(s) in whatssup_session"
+```
+
+It reads `worker/.env`, upserts every `*.json` file from `data/session` with
+Baileys' `BufferJSON` encoding (identical to `src/postgres-auth.js`), and is safe
+to re-run. The table is also created by
+`../supabase/migration_session_auth.sql` (idempotent) if you prefer SQL.
+
+Skip this and the Worker simply asks for a fresh QR from the Mini Web App.
+
+## A6. Deploy and verify
+
+```bash
+curl -s https://<app>.deplexo.com/api/health
+# {"ok":true,"ts":"..."}
+
+curl -s -H "Authorization: Bearer $WORKER_API_SECRET" \
+  https://<app>.deplexo.com/api/status | jq .state
+# "connected" and .phone = the linked number
+```
+
+Runtime logs stream in the dashboard; you want to see `[listener] listening on
+whatssup_notifications`, `[whatsapp] connected as <phone>` and
+`[queue] sent id=…`.
+
+## A7. Mini Web App → Vercel (free)
+
+```bash
+cd web
+vercel link
+vercel --prod
+```
+
+Vercel → Project → Settings → Environment Variables (server-side only, never
+exposed to the browser):
+
+```
+WORKER_URL=https://<app>.deplexo.com
+WORKER_API_SECRET=<the very same secret as the Worker>
+SUPABASE_URL=…                   # for the inactivity cron
+SUPABASE_SERVICE_ROLE_KEY=…      # service-role key (bypasses RLS)
+INACTIVITY_DAYS=7
+CRON_SECRET=…                    # optional: guards manual runs
+```
+
+The four `web/api/*.js` proxy functions are unchanged: a Bearer proxy to the
+Worker, so the browser never sees the secret. `web/api/cron-inactivity.js` is
+the fifth function and it talks to Supabase directly — it only INSERTs
+re-engagement rows into `notifications`, and the Worker sends them.
+
+`web/vercel.json` schedules it at `0 4 * * *` (daily, 04:00 UTC). The Vercel free
+tier only triggers crons once a day, which is equivalent here: the inactivity
+decision is date-based and `uq_push_notifications_target (qr_code_id, category,
+ref_id)` makes repeated runs no-ops.
+
+**Test it before the first scheduled run** — set `DRY_RUN=1` in Vercel, open
+`https://<your-web-domain>/api/cron-inactivity`, check the reported
+`scanned`/`eligible`/candidates, then remove `DRY_RUN`.
+
+## A8. Update the Worker
+
+Push to `main` (auto-deploy from the webhook) or **Restart**/**Redeploy** from the
+dashboard. Redeploy replaces the container: the process receives SIGTERM,
+`src/index.js` closes Baileys, the LISTEN client, the HTTP server and the
+Postgres pool, and the session is restored from Postgres on the next start. No
+Electron rebuild, no Vercel redeploy.
+
+## A9. Troubleshooting (Deplexo)
+
+| Symptom | Action |
+|---|---|
+| `FATAL ERROR: Reached heap limit` | 128 MB is not enough: set `NODE_OPTIONS=--max-old-space-size=64`, `DB_POOL_MAX=2`, or move to the $5 Starter / Path B. Restart the app. |
+| App stopped and does not come back | The platform does not auto-restart a dead container — open the app and **Restart** it, then read the runtime logs. |
+| `state: conflict` | The local Worker (or another client) still owns the session → stop it, then `POST /api/reconnect`. |
+| `state: connecting` forever | No session in Postgres: run `scripts/migrate-session-to-postgres.mjs` or scan the QR from the Mini Web App. |
+| Site does not respond | The server must bind `0.0.0.0` and listen on `PORT`; `Dockerfile` sets `HOST=0.0.0.0` and `deplexo.yaml` sets port 3000. |
+| Build fails at `npm ci` | Check the build log; the lockfile's `git+ssh` libsignal pin resolves over HTTPS and needs no `git` binary. |
+| No notifications sent | Look for `[queue] sent id=…` / `[queue] fail id=…` in the runtime logs and check `notifications` rows leave `pending` in Supabase. |
+| Notifications arrive ~60 s late | The NOTIFY trigger is missing: apply `supabase/migration_notify_trigger.sql`. The 60 s sweep is the safety net, not the main path. |
+| `[listener] connect failed` repeatedly | The pooler blocked the LISTEN session; check `DATABASE_URL` and that `SSL`/`sslmode` are still stripped in `src/db.js`. |
+| No re-engagement messages | The Vercel cron did not run: check the deploy log of `api/cron-inactivity`, the `notifications` table, and `INACTIVITY_DAYS`/`DRY_RUN` in Vercel. |
+
+---
+
+# Path B — Oracle Cloud Always Free VPS (card required for identity check)
 
 ## 1. Oracle Cloud Free VPS setup
 
@@ -84,19 +278,21 @@ cp .env.example .env
 Same values as your local `worker/.env` (same Supabase project, same DB):
 
 ```
-SUPABASE_URL=…
-SUPABASE_SERVICE_ROLE_KEY=…
 DATABASE_URL=…                  # same as the app's (sslmode handled automatically)
 WHATSAPP_SESSION_PATH=/opt/whatssup/worker/data/session
+SESSION_STORAGE=file            # or postgres, see A5
 WORKER_API_SECRET=<long random secret, keep identical in Vercel>
 PORT=8747
 HOST=127.0.0.1                  # loopback — Caddy is the public face
+NODE_OPTIONS=--max-old-space-size=96 --max-semi-space-size=4   # 4 GB VM: no need for tight caps
+DB_POOL_MAX=3
 WA_BATCH_SIZE=5
 MAX_RETRY_COUNT=3
-INACTIVITY_DAYS=7
-INACTIVITY_CHECK_MS=21600000   # 6h
 QUEUE_SWEEP_MS=60000
 ```
+
+The inactivity campaign is not here any more: it is the daily Vercel Cron
+(`web/api/cron-inactivity.js`, step 8).
 
 Generate a strong secret locally for `WORKER_API_SECRET`:
 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
@@ -191,16 +387,20 @@ vercel link        # first time only
 vercel --prod
 ```
 
-In Vercel → Project → Settings → Environment Variables set **both** (server-side
-only, never exposed to the browser):
+In Vercel → Project → Settings → Environment Variables set (server-side only,
+never exposed to the browser):
 
 ```
 WORKER_URL=https://sellamo-worker.duckdns.org
 WORKER_API_SECRET=<the very same secret as worker/.env>
+SUPABASE_URL=…                   # inactivity cron
+SUPABASE_SERVICE_ROLE_KEY=…      # service-role key
+INACTIVITY_DAYS=7
 ```
 
-The `web/api/*.js` functions act as a Bearer proxy to the Worker — the browser
-never sees the secret. See `web/README.md`.
+The four `web/api/*.js` proxy functions act as a Bearer proxy to the Worker — the
+browser never sees the secret. The fifth, `cron-inactivity.js`, writes the daily
+re-engagement rows into `notifications`. See `web/README.md`.
 
 ## 9. Update a worker in 30 seconds
 

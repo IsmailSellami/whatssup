@@ -1,13 +1,10 @@
-import config from './config.js';
 import pool from './db.js';
 import { getSnapshot } from './status.js';
 import { start, shutdown as shutdownWhatsApp } from './whatsapp.js';
 import { startupRecovery, sweep } from './queue.js';
-import { initRealtime, shutdownRealtime } from './realtime.js';
-import { runInactivityCheck } from './inactivity.js';
-import { startApi } from './api.js';
+import { initListener, shutdownListener } from './listener.js';
+import { startApi, shutdownApi } from './api.js';
 
-let inactivityTimer = null;
 let shuttingDown = false;
 
 async function withRetry(fn, attempts = 5, label = 'op') {
@@ -33,16 +30,11 @@ async function boot() {
 
   await startApi();
 
-  initRealtime();
-  sweep().catch((err) => console.error('[boot] initial sweep failed:', err.message || err));
+  // PostgreSQL LISTEN/NOTIFY replaces Supabase Realtime: it owns the 60 s
+  // safety sweep and reconnects itself. It never blocks the boot.
+  initListener();
 
-  runInactivityCheck().catch((err) =>
-    console.error('[boot] inactivity check failed:', err.message || err),
-  );
-  inactivityTimer = setInterval(
-    () => runInactivityCheck().catch((err) => console.error('[inactivity] check failed:', err.message || err)),
-    config.inactivityCheckMs,
-  );
+  sweep().catch((err) => console.error('[boot] initial sweep failed:', err.message || err));
 
   await start();
 
@@ -54,10 +46,9 @@ async function shutdown() {
   shuttingDown = true;
   console.log('[whatssup] shutting down');
 
-  if (inactivityTimer) clearInterval(inactivityTimer);
-
   await shutdownWhatsApp();
-  await shutdownRealtime();
+  await shutdownListener();
+  await shutdownApi();
   try {
     await pool.end();
   } catch {

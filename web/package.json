@@ -9,6 +9,7 @@
     "deploy": "echo \"Run: vercel --prod from this folder\" && exit 0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.55.0",
     "qrcode-generator": "^2.0.4"
   }
 }
